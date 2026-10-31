@@ -1,0 +1,5 @@
+/build/
+.idea/
+*.rgb565
+*.raw
+*.mp4

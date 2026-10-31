@@ -1,0 +1,12 @@
+[Unit]
+Description=PieInTheSky video and weather display
+After=local-fs.target
+
+[Service]
+ExecStart=/opt/pieinthesky/pieinthesky
+Restart=always
+RestartSec=2
+Environment=TZ=Pacific/Auckland
+
+[Install]
+WantedBy=multi-user.target
