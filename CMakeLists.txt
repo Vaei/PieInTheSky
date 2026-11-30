@@ -9,13 +9,14 @@ endif()
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -mcpu=cortex-a53")
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET pangocairo cairo libcurl)
+pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET pangocairo cairo libcurl libdrm libavformat libavcodec libswscale libavutil)
 find_package(nlohmann_json REQUIRED)
 find_package(Threads REQUIRED)
 
 add_executable(pieinthesky
   src/main.cpp
-  src/lcd.cpp
+  src/display.cpp
+  src/clips.cpp
   src/compositor.cpp
   src/ui.cpp
   src/data.cpp)

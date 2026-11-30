@@ -1,6 +1,6 @@
 #include "ui.h"
 
-#include "lcd.h"
+#include "display.h"
 
 #include <algorithm>
 #include <cairo.h>
@@ -11,8 +11,27 @@
 
 namespace
 {
-constexpr int W = Lcd::Width;
-constexpr int H = Lcd::Height;
+/** The overlay is laid out at 480x320 and drawn scaled up, centred on the screen. */
+constexpr int W = 480;
+constexpr int H = 320;
+constexpr double LayoutScale = double(Display::Height) / H;
+constexpr double LayoutLeft = (Display::Width - W * LayoutScale) / 2;
+
+void ToLayout(cairo_t* Cr)
+{
+    cairo_translate(Cr, LayoutLeft, 0);
+    cairo_scale(Cr, LayoutScale, LayoutScale);
+}
+
+int LayoutX(int ScreenX)
+{
+    return int((ScreenX - LayoutLeft) / LayoutScale);
+}
+
+int LayoutY(int ScreenY)
+{
+    return int(ScreenY / LayoutScale);
+}
 constexpr double Pi = 3.14159265358979;
 
 constexpr auto FadeTime = std::chrono::milliseconds(220);
@@ -41,7 +60,7 @@ constexpr Rgba SwimGrey{0.6, 0.63, 0.66, 1};
 constexpr int WeatherHitRight = 180;
 constexpr int WeatherHitBottom = 185;
 constexpr int SwimHitLeft = W - 120;
-constexpr int SwimHitBottom = 60;
+constexpr int SwimHitBottom = 80;
 constexpr int SettingsHitSize = 90;
 
 constexpr const char* SettingsPath = "/etc/pieinthesky/display.conf";
@@ -489,7 +508,7 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
         {
             const HourWeather& Hw = *Slots[I].first;
             const double A = Slots[I].second ? 0.45 : 1.0;
-            const double Cy = 84 + I * 40;
+            const double Cy = 100 + I * 37;
             cairo_push_group(Cr);
             Text Time(Cr, HourLabel(Hw.Hour), 12, Weight::SemiBold);
             Time.DrawHalo(Cr, W - 82 - Time.Width, Cy - Time.Height / 2.0, Dim);
@@ -503,10 +522,10 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
     }
 
     const Swim& Sw = S.Beach;
-    QualityDot(Cr, Sw.Valid ? Sw.Water : Quality::Unknown, W - 28, 28, 10);
+    QualityDot(Cr, Sw.Valid ? Sw.Water : Quality::Unknown, W - 29, 29, 19);
     if (Sw.HasNotes())
     {
-        Warning(Cr, W - 58, 28, 20);
+        Warning(Cr, W - 68, 29, 20);
     }
 }
 
@@ -700,19 +719,24 @@ void DrawSwimPanel(cairo_t* Cr, const Snapshot& S)
 struct SettingsLayout
 {
     static constexpr double CardW = 360;
-    static constexpr double CardH = 196;
+    static constexpr double CardH = 260;
     static constexpr double X0 = (W - CardW) / 2;
     static constexpr double Y0 = (H - CardH) / 2;
     static constexpr double TrackX0 = X0 + 24;
     static constexpr double TrackX1 = X0 + CardW - 24;
     static constexpr int MinBrightness = 10;
+    static constexpr int MaxDimmed = 30;
 
     static double TrackY(int Slider) { return Y0 + 88 + Slider * 64; }
 
-    static int ValueAt(double X)
+    /** Day and night stay bright enough to read; the dimmed level goes down to off. */
+    static int Min(int Slider) { return Slider == 2 ? 0 : MinBrightness; }
+    static int Max(int Slider) { return Slider == 2 ? MaxDimmed : 100; }
+
+    static int ValueAt(int Slider, double X)
     {
         const double T = std::clamp((X - TrackX0) / (TrackX1 - TrackX0), 0.0, 1.0);
-        return int(std::lround(MinBrightness + T * (100 - MinBrightness)));
+        return int(std::lround(Min(Slider) + T * (Max(Slider) - Min(Slider))));
     }
 };
 
@@ -722,10 +746,10 @@ void DrawSlider(cairo_t* Cr, int Index, const char* Label, int Value, bool Activ
     const double Y = L::TrackY(Index);
     Text Name(Cr, Label, 13, Weight::SemiBold);
     Name.Draw(Cr, L::TrackX0, Y - 30, Active ? White : Dim);
-    Text Pct(Cr, std::to_string(Value) + "%", 13, Weight::Medium);
+    Text Pct(Cr, Value == 0 ? "Off" : std::to_string(Value) + "%", 13, Weight::Medium);
     Pct.Draw(Cr, L::TrackX1 - Pct.Width, Y - 30, Active ? White : Dim);
 
-    const double T = (Value - L::MinBrightness) / double(100 - L::MinBrightness);
+    const double T = (Value - L::Min(Index)) / double(L::Max(Index) - L::Min(Index));
     const double Knob = L::TrackX0 + T * (L::TrackX1 - L::TrackX0);
     cairo_set_line_cap(Cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_width(Cr, 6);
@@ -750,13 +774,15 @@ void DrawSettingsPanel(cairo_t* Cr, const DisplaySettings& Prefs, int ActiveSlid
     Title.Draw(Cr, L::X0 + 24, L::Y0 + 18, White);
     DrawSlider(Cr, 0, "Brightness", Prefs.Day, ActiveSlider == 0);
     DrawSlider(Cr, 1, "Night  ·  10pm - 7am", Prefs.Night, ActiveSlider == 1);
+    DrawSlider(Cr, 2, "Dimmed  ·  tap centre to toggle", Prefs.Dimmed, ActiveSlider == 2);
 }
 
 template <typename F>
 std::shared_ptr<const Layer> Render(F&& Draw)
 {
-    cairo_surface_t* Surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
+    cairo_surface_t* Surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, Display::Width, Display::Height);
     cairo_t* Cr = cairo_create(Surface);
+    ToLayout(Cr);
     cairo_font_options_t* Options = cairo_font_options_create();
     cairo_font_options_set_antialias(Options, CAIRO_ANTIALIAS_GRAY);
     cairo_font_options_set_hint_style(Options, CAIRO_HINT_STYLE_SLIGHT);
@@ -783,20 +809,21 @@ bool IsNight()
 
 void Ui::SavePreview(const char* Path, const uint16_t* Frame, const Snapshot& Data, View Which)
 {
-    cairo_surface_t* Surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H);
+    cairo_surface_t* Surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, Display::Width, Display::Height);
     uint8_t* Pixels = cairo_image_surface_get_data(Surface);
     const int Stride = cairo_image_surface_get_stride(Surface);
-    for (int Y = 0; Y < H; ++Y)
+    for (int Y = 0; Y < Display::Height; ++Y)
     {
         uint32_t* Row = reinterpret_cast<uint32_t*>(Pixels + size_t(Y) * Stride);
-        for (int X = 0; X < W; ++X)
+        for (int X = 0; X < Display::Width; ++X)
         {
-            const uint16_t P = Frame[size_t(Y) * W + X];
+            const uint16_t P = Frame[size_t(Y) * Display::Width + X];
             Row[X] = uint32_t((P >> 11) << 3) << 16 | uint32_t(((P >> 5) & 63) << 2) << 8 | uint32_t((P & 31) << 3);
         }
     }
     cairo_surface_mark_dirty(Surface);
     cairo_t* Cr = cairo_create(Surface);
+    ToLayout(Cr);
     if (Which == View::Hud)
     {
         DrawHud(Cr, Data);
@@ -825,10 +852,16 @@ void Ui::Start(DataSource& From)
     {
         int Day = 0;
         int Night = 0;
-        if (fscanf(F, "%d %d", &Day, &Night) == 2)
+        int Dimmed = 0;
+        const int Read = fscanf(F, "%d %d %d", &Day, &Night, &Dimmed);
+        if (Read >= 2)
         {
             Prefs.Day = std::clamp(Day, SettingsLayout::MinBrightness, 100);
             Prefs.Night = std::clamp(Night, SettingsLayout::MinBrightness, 100);
+        }
+        if (Read == 3)
+        {
+            Prefs.Dimmed = std::clamp(Dimmed, 0, SettingsLayout::MaxDimmed);
         }
         fclose(F);
     }
@@ -852,25 +885,33 @@ void Ui::SavePrefs()
 {
     if (FILE* F = fopen(SettingsPath, "w"))
     {
-        fprintf(F, "%d %d\n", Prefs.Day, Prefs.Night);
+        fprintf(F, "%d %d %d\n", Prefs.Day, Prefs.Night, Prefs.Dimmed);
         fclose(F);
     }
 }
 
 void Ui::SetSlider(int Slider, int X)
 {
-    (Slider == 0 ? Prefs.Day : Prefs.Night) = SettingsLayout::ValueAt(X);
+    int* Values[] = {&Prefs.Day, &Prefs.Night, &Prefs.Dimmed};
+    *Values[Slider] = SettingsLayout::ValueAt(Slider, X);
     ActiveSlider = Slider;
     ++PrefsVersion;
 }
 
-void Ui::Press(int X, int Y)
+void Ui::Press(int ScreenX, int ScreenY)
 {
+    const int X = LayoutX(ScreenX);
+    const int Y = LayoutY(ScreenY);
     {
         std::lock_guard Guard(Lock);
         LastInput = Clock::now();
         using L = SettingsLayout;
-        if (Requested == View::Settings)
+        if (DimmedOn)
+        {
+            // The waking tap only wakes, so nothing opens by accident in the dark.
+            DimmedOn = false;
+        }
+        else if (Requested == View::Settings)
         {
             const bool InCard = X >= L::X0 && X < L::X0 + L::CardW && Y >= L::Y0 && Y < L::Y0 + L::CardH;
             if (!InCard)
@@ -878,7 +919,7 @@ void Ui::Press(int X, int Y)
                 Requested = View::Hud;
                 SavePrefs();
             }
-            for (int I = 0; InCard && I < 2; ++I)
+            for (int I = 0; InCard && I < 3; ++I)
             {
                 if (std::abs(Y - L::TrackY(I)) < 26 && X > L::TrackX0 - 20 && X < L::TrackX1 + 20)
                 {
@@ -908,12 +949,17 @@ void Ui::Press(int X, int Y)
             Requested = View::Settings;
             ActiveSlider = IsNight() ? 1 : 0;
         }
+        else if (X >= WeatherHitRight)
+        {
+            DimmedOn = true;
+        }
     }
     Wake.notify_all();
 }
 
-void Ui::Move(int X, int)
+void Ui::Move(int ScreenX, int)
 {
+    const int X = LayoutX(ScreenX);
     {
         std::lock_guard Guard(Lock);
         if (Dragging < 0)
@@ -939,8 +985,12 @@ void Ui::Release()
 int Ui::Brightness()
 {
     std::lock_guard Guard(Lock);
-    // While the panel is open, preview whichever slider is being adjusted.
-    const int Slider = Requested == View::Settings ? ActiveSlider : (IsNight() ? 1 : 0);
+    if (DimmedOn)
+    {
+        return Prefs.Dimmed * 256 / 100;
+    }
+    // While the panel is open, preview the day or night slider being adjusted; previewing the dimmed level could hide the panel.
+    const int Slider = Requested == View::Settings && ActiveSlider < 2 ? ActiveSlider : (IsNight() ? 1 : 0);
     return (Slider == 0 ? Prefs.Day : Prefs.Night) * 256 / 100;
 }
 

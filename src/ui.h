@@ -18,11 +18,12 @@ enum class View
     Settings,
 };
 
-/** Software brightness, in percent, for day and for night hours. */
+/** Software brightness, in percent, for day and night hours and for the dimmed mode toggled from the screen. */
 struct DisplaySettings
 {
     int Day = 100;
     int Night = 40;
+    int Dimmed = 2;
 };
 
 /**
@@ -49,7 +50,7 @@ public:
     /** Writes a PNG of Frame with the given view drawn over it, for checking layouts off-device. */
     static void SavePreview(const char* Path, const uint16_t* Frame, const Snapshot& Data, View Which);
 
-    /** Current brightness scale for the whole screen, 0..256. */
+    /** Current brightness scale for the whole screen, 0..256. Zero means the backlight should be off. */
     int Brightness();
 
     /** Layers to composite at time Now, with opacities in 0..256. The holders keep the layers alive. */
@@ -71,6 +72,7 @@ private:
     int Dragging = -1;
     int ActiveSlider = 0;
 
+    bool DimmedOn = false;
     View Requested = View::Hud;
     Clock::time_point LastInput{};
 

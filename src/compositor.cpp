@@ -1,34 +1,13 @@
 #include "compositor.h"
 
-#include "lcd.h"
+#include "display.h"
 
-#include <cstdlib>
 #include <cstring>
 
 namespace
 {
-constexpr int W = Lcd::Width;
-constexpr int H = Lcd::Height;
-
-/** Rows per diff band: smaller bands send fewer unchanged pixels but cost more window commands. */
-constexpr int BandRows = 4;
-
-/** Unchanged columns tolerated inside one rectangle before it is split in two. */
-constexpr int MaxGap = 12;
-
-/** Every band is resent once per this many frames, so a bit flipped on the wire never sticks. */
-constexpr int RefreshCycle = 40;
-
-/** Changes of one 565 step are dither noise or invisible, so only larger ones are worth sending. */
-inline bool Differs(uint16_t A, uint16_t B)
-{
-    if (A == B)
-    {
-        return false;
-    }
-    return std::abs(int(A >> 11) - int(B >> 11)) > 1 || std::abs(int((A >> 5) & 63) - int((B >> 5) & 63)) > 2
-        || std::abs(int(A & 31) - int(B & 31)) > 1;
-}
+constexpr int W = Display::Width;
+constexpr int H = Display::Height;
 
 inline uint32_t Blend(uint32_t Src, uint32_t Dst, uint32_t InvAlpha)
 {
@@ -70,16 +49,10 @@ std::shared_ptr<const Layer> Layer::FromArgb(const uint8_t* Data, int Stride)
 
 Compositor::Compositor()
     : Composed(size_t(W) * H)
-    , Shadow(size_t(W) * H)
 {
 }
 
-void Compositor::Invalidate()
-{
-    Invalid = true;
-}
-
-void Compositor::Present(Lcd& Panel, const uint16_t* Video, const std::vector<std::pair<const Layer*, int>>& Layers, int Brightness)
+void Compositor::Present(Display& Panel, const uint16_t* Video, const std::vector<std::pair<const Layer*, int>>& Layers, int Brightness)
 {
     std::memcpy(Composed.data(), Video, Composed.size() * 2);
 
@@ -130,76 +103,5 @@ void Compositor::Present(Lcd& Panel, const uint16_t* Video, const std::vector<st
         }
     }
 
-    if (Invalid)
-    {
-        Panel.WriteRect(Composed.data(), W, 0, 0, W, H);
-        Shadow = Composed;
-        Invalid = false;
-        return;
-    }
-
-    RefreshBand = (RefreshBand + 1) % RefreshCycle;
-    bool Changed[W];
-    for (int Y0 = 0; Y0 < H; Y0 += BandRows)
-    {
-        if ((Y0 / BandRows) % RefreshCycle == RefreshBand)
-        {
-            Panel.WriteRect(Composed.data(), W, 0, Y0, W, BandRows);
-            std::memcpy(&Shadow[size_t(Y0) * W], &Composed[size_t(Y0) * W], size_t(W) * BandRows * 2);
-            continue;
-        }
-        std::memset(Changed, 0, sizeof(Changed));
-        bool Any = false;
-        for (int Y = Y0; Y < Y0 + BandRows; ++Y)
-        {
-            const uint16_t* A = &Composed[size_t(Y) * W];
-            const uint16_t* B = &Shadow[size_t(Y) * W];
-            for (int X = 0; X < W; ++X)
-            {
-                if (!Changed[X] && Differs(A[X], B[X]))
-                {
-                    Changed[X] = true;
-                    Any = true;
-                }
-            }
-        }
-        if (!Any)
-        {
-            continue;
-        }
-
-        int X = 0;
-        while (X < W)
-        {
-            while (X < W && !Changed[X])
-            {
-                ++X;
-            }
-            if (X >= W)
-            {
-                break;
-            }
-            const int Start = X;
-            int End = X + 1;
-            int Gap = 0;
-            for (++X; X < W && Gap <= MaxGap; ++X)
-            {
-                if (Changed[X])
-                {
-                    End = X + 1;
-                    Gap = 0;
-                }
-                else
-                {
-                    ++Gap;
-                }
-            }
-            X = End;
-            Panel.WriteRect(Composed.data(), W, Start, Y0, End - Start, BandRows);
-            for (int Y = Y0; Y < Y0 + BandRows; ++Y)
-            {
-                std::memcpy(&Shadow[size_t(Y) * W + Start], &Composed[size_t(Y) * W + Start], size_t(End - Start) * 2);
-            }
-        }
-    }
+    Panel.Show(Composed.data());
 }

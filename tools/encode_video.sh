@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Converts a source clip into raw 480x320 little-endian RGB565 frames at 24fps for the Pi.
-# Usage: tools/encode_video.sh <input> <output.rgb565>
+# Converts a source clip into an 800x480 30fps H.264 clip for the Pi's hardware decoder.
+# Usage: tools/encode_video.sh <input> <output.mp4>
 set -euo pipefail
 in="$1"; out="$2"
-# The source holds ~30 unique frames/s inside a 60fps stream; fps=24 resamples by timestamp so speed is preserved.
-ffmpeg -v error -i "$in" \
-  -vf "fps=24,scale=480:320:force_original_aspect_ratio=increase:flags=lanczos,crop=480:320" \
-  -sws_dither bayer -pix_fmt rgb565le -f rawvideo -y "$out"
-echo "$(( $(stat -c %s "$out") / 307200 )) frames -> $out"
+# fps=30 resamples by timestamp, so a 60fps stream holding ~30 unique frames keeps its speed.
+# Baseline-friendly settings (no B-frames, yuv420p) keep the bcm2835 decoder happy; -g 30 makes looping seek cheap.
+ffmpeg -v error -i "$in" -an \
+  -vf "fps=30,scale=800:480:force_original_aspect_ratio=increase:flags=lanczos,crop=800:480" \
+  -c:v libx264 -preset slow -crf 18 -profile:v high -level 4.0 -bf 0 -g 30 -pix_fmt yuv420p \
+  -movflags +faststart -y "$out"
+echo "$(ffprobe -v error -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "$out") frames -> $out"
