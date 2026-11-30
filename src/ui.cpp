@@ -36,7 +36,6 @@ constexpr double Pi = 3.14159265358979;
 
 constexpr auto FadeTime = std::chrono::milliseconds(220);
 constexpr auto AutoClose = std::chrono::seconds(30);
-constexpr auto Redraw = std::chrono::seconds(30);
 
 struct Rgba
 {
@@ -56,9 +55,12 @@ constexpr Rgba SwimRed{1.0, 0.3, 0.3, 1};
 constexpr Rgba SwimBlack{0.04, 0.04, 0.05, 1};
 constexpr Rgba SwimGrey{0.6, 0.63, 0.66, 1};
 
+/** How far down the weather column starts, leaving room for the clock. */
+constexpr int WeatherTop = 40;
+
 /** Tap targets for the HUD widgets. */
 constexpr int WeatherHitRight = 180;
-constexpr int WeatherHitBottom = 185;
+constexpr int WeatherHitBottom = 225;
 constexpr int SwimHitLeft = W - 120;
 constexpr int SwimHitBottom = 80;
 constexpr int SettingsHitSize = 90;
@@ -470,11 +472,28 @@ std::vector<std::pair<const HourWeather*, bool>> TimelineSlots(const Weather& Wx
     return Slots;
 }
 
+/** 24-hour New Zealand time, following daylight saving through the service's TZ. */
+void DrawClock(cairo_t* Cr)
+{
+    const std::time_t Now = std::time(nullptr);
+    std::tm Tm{};
+    localtime_r(&Now, &Tm);
+    char Buf[8];
+    strftime(Buf, sizeof(Buf), "%H:%M", &Tm);
+    Text Time(Cr, Buf, 34, Weight::SemiBold);
+    Time.DrawHalo(Cr, 14, 6, White);
+}
+
 void DrawHud(cairo_t* Cr, const Snapshot& S)
 {
+    DrawClock(Cr);
+
     const Weather& Wx = S.Wx;
     if (Wx.Valid)
     {
+        cairo_save(Cr);
+        cairo_translate(Cr, 0, WeatherTop);
+
         // Now.
         IconHalo(Cr, 34, 32, 30);
         WeatherIcon(Cr, Wx.Code, Wx.IsDay, 34, 32, 44);
@@ -501,6 +520,8 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
             Text Hi(Cr, Deg(D.Max), Next[I].Text, Weight::SemiBold);
             Hi.DrawHalo(Cr, Cx + Next[I].Icon / 2 + 6, Next[I].Cy - Hi.Height / 2.0, Next[I].Color);
         }
+
+        cairo_restore(Cr);
 
         // Today through the day, down the right edge.
         const auto Slots = TimelineSlots(Wx);
@@ -1009,7 +1030,7 @@ void Ui::Run()
     unsigned DrawnVersion = ~0u;
     unsigned DrawnPrefs = ~0u;
     View DrawnView = View::Hud;
-    auto DrawnAt = Clock::now();
+    std::time_t DrawnMinute = 0;
 
     std::unique_lock Guard(Lock);
     while (!Stopping)
@@ -1025,9 +1046,10 @@ void Ui::Run()
         }
 
         const unsigned Version = Source->Version();
+        const std::time_t Minute = std::time(nullptr) / 60;
         const View Want = Requested;
         const bool PrefsChanged = Want == View::Settings && PrefsVersion != DrawnPrefs;
-        if (Version != DrawnVersion || Want != DrawnView || PrefsChanged || Now - DrawnAt > Redraw)
+        if (Version != DrawnVersion || Want != DrawnView || PrefsChanged || Minute != DrawnMinute)
         {
             const DisplaySettings PrefsCopy = Prefs;
             const int Active = ActiveSlider;
@@ -1063,7 +1085,7 @@ void Ui::Run()
             }
             DrawnVersion = Version;
             DrawnView = Want;
-            DrawnAt = Clock::now();
+            DrawnMinute = Minute;
             continue;
         }
         Wake.wait_for(Guard, std::chrono::milliseconds(500));
