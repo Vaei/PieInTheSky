@@ -9,6 +9,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <curl/curl.h>
 #include <sched.h>
@@ -21,6 +22,9 @@
 namespace
 {
 constexpr int Fps = 30;
+
+/** Seconds without a new video frame before the process exits for systemd to restart. */
+constexpr double StallSeconds = 5;
 
 std::atomic<bool> Quit{false};
 
@@ -42,6 +46,20 @@ timespec AddNs(timespec T, long long Ns)
 double Seconds(const timespec& A, const timespec& B)
 {
     return double(B.tv_sec - A.tv_sec) + double(B.tv_nsec - A.tv_nsec) * 1e-9;
+}
+
+/** Logs where every thread is stuck, then exits without joining any of them. */
+[[noreturn]] void ExitStalled()
+{
+    fprintf(stderr, "video stalled, restarting\n");
+    const std::string Pid = std::to_string(getpid());
+    const std::string Dump = "for t in /proc/" + Pid + "/task/*; do echo \"$t $(cat $t/wchan)\"; cat $t/stack; done;"
+                             " timeout -s KILL 20 gdb -p " + Pid + " -batch -nx -ex 'thread apply all bt'; dmesg | tail -20";
+    if (system(("{ " + Dump + "; } </dev/null >&2 2>&1").c_str()) != 0)
+    {
+        fprintf(stderr, "stall dump incomplete\n");
+    }
+    _exit(1);
 }
 
 void OnSignal(int)
@@ -146,6 +164,8 @@ int main(int Argc, char** Argv)
     double Busy = 0;
     double Worst = 0;
     timespec StatsAt = Start;
+    timespec FreshAt = Start;
+    const uint16_t* LastFrame = nullptr;
     const long long FrameNs = 1000000000LL / Fps;
 
     while (!Quit)
@@ -178,6 +198,15 @@ int main(int Argc, char** Argv)
         if (const uint16_t* Frame = Clips.Frame())
         {
             Comp.Present(Panel, Frame, Layers, Brightness);
+            if (Frame != LastFrame)
+            {
+                LastFrame = Frame;
+                FreshAt = Begin;
+            }
+        }
+        if (!Quit && Seconds(FreshAt, Begin) > StallSeconds)
+        {
+            ExitStalled();
         }
 
         timespec End{};
