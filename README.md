@@ -73,6 +73,14 @@ sudo nmcli connection add type wifi ifname wlan0 con-name "NewNetworkName" ssid 
 
 If the Pi is already off the network, plug it into the router with an Ethernet cable and run the same commands. To edit or delete saved networks from a menu, run `sudo nmtui`.
 
+## Update
+
+```bash
+ssh pieinthesky@pieinthesky.local pieinthesky-update
+```
+
+This builds the latest version from GitHub and restarts the display. Clips and `location.conf` stay as they are.
+
 ## Troubleshooting
 
 Read the log first:
@@ -87,3 +95,4 @@ ssh pieinthesky@pieinthesky.local 'journalctl -u pieinthesky -n 30'
 | Screen stays black | `no connected DPI display` in the log means `dtoverlay=vc4-kms-dpi-hyperpixel4` is missing from `/boot/firmware/config.txt`. Add it and reboot. |
 | Touch does nothing | `no Goodix touchscreen found` in the log means the touch controller did not start. Reboot; if it persists, reseat the screen on the GPIO header. |
 | `pieinthesky.local` not found | The Pi is not on your network. See [Change the Wi-Fi network](#change-the-wi-fi-network). |
+| Video freezes, or the Pi reboots by itself | The first freeze after each boot saves a report to `/var/lib/pieinthesky/stalls/`. Ten freezes within five minutes reboot the Pi. |
