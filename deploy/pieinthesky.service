@@ -1,6 +1,10 @@
 [Unit]
 Description=PieInTheSky video and weather display
 After=local-fs.target
+# A wedged GPU decoder survives process restarts; only a reboot clears it.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+StartLimitAction=reboot
 
 [Service]
 ExecStart=/opt/pieinthesky/pieinthesky

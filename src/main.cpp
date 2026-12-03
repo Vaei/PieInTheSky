@@ -48,13 +48,22 @@ double Seconds(const timespec& A, const timespec& B)
     return double(B.tv_sec - A.tv_sec) + double(B.tv_nsec - A.tv_nsec) * 1e-9;
 }
 
-/** Logs where every thread is stuck, then exits without joining any of them. */
+/**
+ * Saves where every thread is stuck, the GPU memory state and the kernel log to StallDir, then exits without
+ * joining any thread. Only the first stall of a boot gets a report: later ones usually follow from it.
+ */
 [[noreturn]] void ExitStalled()
 {
     fprintf(stderr, "video stalled, restarting\n");
     const std::string Pid = std::to_string(getpid());
-    const std::string Dump = "for t in /proc/" + Pid + "/task/*; do echo \"$t $(cat $t/wchan)\"; cat $t/stack; done;"
-                             " timeout -s KILL 20 gdb -p " + Pid + " -batch -nx -ex 'thread apply all bt'; dmesg | tail -20";
+    const std::string Dump =
+        "[ -e /run/pieinthesky-stalled ] && exit 0; touch /run/pieinthesky-stalled;"
+        " mkdir -p /var/lib/pieinthesky/stalls; f=/var/lib/pieinthesky/stalls/$(date +%Y%m%d-%H%M%S).log;"
+        " { uptime; vcgencmd get_mem reloc; grep -i cma /proc/meminfo; cat /sys/kernel/debug/vcsm-cma/state;"
+        " for t in /proc/" + Pid + "/task/*; do echo \"$t $(cat $t/wchan)\"; cat $t/stack; done;"
+        " timeout -s KILL 20 gdb -p " + Pid + " -batch -nx -ex 'thread apply all bt'; dmesg;"
+        " journalctl -u pieinthesky -b -n 300 --no-pager; } >\"$f\" 2>&1; echo \"stall report $f\";"
+        " ls -1t /var/lib/pieinthesky/stalls/*.log | tail -n +21 | xargs -r rm";
     if (system(("{ " + Dump + "; } </dev/null >&2 2>&1").c_str()) != 0)
     {
         fprintf(stderr, "stall dump incomplete\n");
