@@ -4,6 +4,16 @@ A looping video that matches the current weather, with the forecast and beach wa
 
 ![The HUD over the default clip: current temperature and wind at top left, the next days below it, the hourly forecast on the right, and the water-quality dot at top right](docs/hud.png)
 
+## Set the beach
+
+Each Pi shows Orewa unless `/etc/pieinthesky/location.conf` names another beach. To change it, find the beach's slug and position at https://www.safeswim.org.nz/api/locations, then write them to the Pi:
+
+```bash
+ssh pieinthesky@pieinthesky.local 'printf "swim=stanmore-bay\nlatitude=-36.6240\nlongitude=174.7379\n" | sudo tee /etc/pieinthesky/location.conf && sudo systemctl restart pieinthesky'
+```
+
+The weather comes from the same latitude and longitude. `deploy/deploy.sh` doesn't change this file.
+
 ## Add weather clips
 
 Each weather condition plays its own clip from `/opt/pieinthesky/clips/` on the Pi:

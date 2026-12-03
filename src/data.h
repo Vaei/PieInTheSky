@@ -70,6 +70,7 @@ struct SwimAlert
 struct Swim
 {
     bool Valid = false;
+    std::string Name;
     Quality Water = Quality::Unknown;
     std::string Safety;
     std::vector<SwimAlert> Alerts;
@@ -87,6 +88,16 @@ struct Snapshot
     Swim Beach;
 };
 
+/** The beach this unit reports on, from /etc/pieinthesky/location.conf when present. */
+struct Location
+{
+    std::string SwimSlug = "orewa";
+    double Latitude = -36.5846;
+    double Longitude = 174.6964;
+
+    static Location Load();
+};
+
 /** Polls Open-Meteo and Safe Swim on a background thread and keeps the latest good result of each. */
 class DataSource
 {
@@ -102,6 +113,7 @@ public:
 private:
     void Run();
 
+    Location Where;
     mutable std::mutex Lock;
     std::shared_ptr<const Snapshot> Current = std::make_shared<Snapshot>();
     std::atomic<unsigned> Counter{0};

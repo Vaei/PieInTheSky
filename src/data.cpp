@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
 
@@ -9,15 +10,15 @@ using nlohmann::json;
 
 namespace
 {
-constexpr const char* WeatherUrl =
-    "https://api.open-meteo.com/v1/forecast?latitude=-36.5846&longitude=174.6964"
+constexpr const char* LocationPath = "/etc/pieinthesky/location.conf";
+constexpr const char* WeatherQuery =
     "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index"
     "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,wind_direction_10m,is_day,uv_index"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,"
     "wind_direction_10m_dominant,uv_index_max"
     "&timezone=Pacific%2FAuckland&forecast_days=7";
 constexpr const char* SwimListUrl = "https://www.safeswim.org.nz/api/locations";
-constexpr const char* SwimDetailUrl = "https://www.safeswim.org.nz/api/locations/orewa";
+constexpr const char* SwimDetailUrl = "https://www.safeswim.org.nz/api/locations/";
 
 constexpr auto RefreshInterval = std::chrono::minutes(10);
 constexpr auto RetryInterval = std::chrono::minutes(1);
@@ -181,7 +182,7 @@ bool ParseWeather(const json& J, Weather& Out)
     return true;
 }
 
-bool ParseSwim(const json& List, const json& Detail, Swim& Out)
+bool ParseSwim(const json& List, const json& Detail, const std::string& Slug, Swim& Out)
 {
     if (!List.contains("locations") || !Detail.contains("alerts"))
     {
@@ -189,10 +190,11 @@ bool ParseSwim(const json& List, const json& Detail, Swim& Out)
     }
     for (const json& L : List["locations"])
     {
-        if (L.value("slug", "") != "orewa")
+        if (L.value("slug", "") != Slug)
         {
             continue;
         }
+        Out.Name = L.value("name", Slug);
         const json State = L.value("state", json::object());
         const std::string Q = State.value("quality", "");
         Out.Water = Q == "GREEN"                ? Quality::Green
@@ -267,8 +269,39 @@ bool Swim::HasNotes() const
     return false;
 }
 
+Location Location::Load()
+{
+    Location Out;
+    std::ifstream File(LocationPath);
+    std::string Line;
+    while (std::getline(File, Line))
+    {
+        const size_t Eq = Line.find('=');
+        if (Line.empty() || Line[0] == '#' || Eq == std::string::npos)
+        {
+            continue;
+        }
+        const std::string Key = Line.substr(0, Eq);
+        const std::string Value = Line.substr(Eq + 1);
+        if (Key == "swim")
+        {
+            Out.SwimSlug = Value;
+        }
+        else if (Key == "latitude")
+        {
+            Out.Latitude = Num(json(Value), Out.Latitude);
+        }
+        else if (Key == "longitude")
+        {
+            Out.Longitude = Num(json(Value), Out.Longitude);
+        }
+    }
+    return Out;
+}
+
 void DataSource::Start()
 {
+    Where = Location::Load();
     Worker = std::thread([this] { Run(); });
 }
 
@@ -289,6 +322,12 @@ std::shared_ptr<const Snapshot> DataSource::Latest() const
 
 void DataSource::Run()
 {
+    char Coords[96];
+    snprintf(Coords, sizeof(Coords), "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f", Where.Latitude,
+             Where.Longitude);
+    const std::string WeatherUrl = Coords + std::string(WeatherQuery);
+    const std::string DetailUrl = SwimDetailUrl + Where.SwimSlug;
+
     while (!Stopping)
     {
         auto Next = std::make_shared<Snapshot>(*Latest());
@@ -296,7 +335,7 @@ void DataSource::Run()
 
         json Wx;
         Weather W;
-        if (Fetch(WeatherUrl, Wx) && ParseWeather(Wx, W))
+        if (Fetch(WeatherUrl.c_str(), Wx) && ParseWeather(Wx, W))
         {
             Next->Wx = std::move(W);
         }
@@ -308,7 +347,7 @@ void DataSource::Run()
         json List;
         json Detail;
         Swim S;
-        if (Fetch(SwimListUrl, List) && Fetch(SwimDetailUrl, Detail) && ParseSwim(List, Detail, S))
+        if (Fetch(SwimListUrl, List) && Fetch(DetailUrl.c_str(), Detail) && ParseSwim(List, Detail, Where.SwimSlug, S))
         {
             Next->Beach = std::move(S);
         }

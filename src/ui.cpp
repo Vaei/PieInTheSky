@@ -695,7 +695,7 @@ void DrawSwimPanel(cairo_t* Cr, const Snapshot& S)
     const double X0 = W - 8 - CardW;
     const double Y0 = 8;
 
-    Text Title(Cr, "Orewa", 20, Weight::SemiBold);
+    Text Title(Cr, Sw.Name.empty() ? "Beach" : Sw.Name, 20, Weight::SemiBold);
     Text Status(Cr, Sw.Valid ? QualityText(Sw.Water) : "Waiting for Safe Swim...", 14, Weight::Medium);
 
     std::string Info;
