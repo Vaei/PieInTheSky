@@ -366,6 +366,34 @@ void Warning(cairo_t* Cr, double Cx, double Cy, double S)
     cairo_restore(Cr);
 }
 
+/** Wi-Fi fan with a slash through it. */
+void Offline(cairo_t* Cr, double Cx, double Cy, double S)
+{
+    cairo_save(Cr);
+    const double Base = Cy + S * 0.32;
+    cairo_set_line_cap(Cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_width(Cr, S * 0.12);
+    SetColor(Cr, White);
+    for (int I = 1; I <= 3; ++I)
+    {
+        cairo_new_sub_path(Cr);
+        cairo_arc(Cr, Cx, Base, S * 0.2 * I, -Pi * 0.75, -Pi * 0.25);
+    }
+    cairo_stroke(Cr);
+    cairo_arc(Cr, Cx, Base, S * 0.08, 0, 2 * Pi);
+    cairo_fill(Cr);
+    // A dark band under the slash separates it from the arcs it crosses.
+    cairo_move_to(Cr, Cx - S * 0.42, Cy - S * 0.42);
+    cairo_line_to(Cr, Cx + S * 0.42, Cy + S * 0.42);
+    cairo_set_source_rgba(Cr, 0, 0, 0, 0.55);
+    cairo_set_line_width(Cr, S * 0.26);
+    cairo_stroke_preserve(Cr);
+    SetColor(Cr, White);
+    cairo_set_line_width(Cr, S * 0.12);
+    cairo_stroke(Cr);
+    cairo_restore(Cr);
+}
+
 Rgba QualityColor(Quality Q)
 {
     switch (Q)
@@ -585,9 +613,16 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
 
     const Swim& Sw = S.Beach;
     QualityDot(Cr, Sw.Valid ? Sw.Water : Quality::Unknown, W - 29, 29, 19);
+    double Left = W - 68;
     if (Sw.HasNotes())
     {
-        Warning(Cr, W - 68, 29, 20);
+        Warning(Cr, Left, 29, 20);
+        Left -= 34;
+    }
+    if (!S.Online)
+    {
+        IconHalo(Cr, Left, 29, 20);
+        Offline(Cr, Left, 29, 24);
     }
 }
 

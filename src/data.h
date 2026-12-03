@@ -86,6 +86,9 @@ struct Snapshot
 {
     Weather Wx;
     Swim Beach;
+
+    /** False when the last round of fetches all failed, which usually means no network. */
+    bool Online = true;
 };
 
 /** The beach this unit reports on, from /etc/pieinthesky/location.conf when present. */

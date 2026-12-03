@@ -331,7 +331,8 @@ void DataSource::Run()
     while (!Stopping)
     {
         auto Next = std::make_shared<Snapshot>(*Latest());
-        bool Ok = true;
+        bool WeatherOk = true;
+        bool SwimOk = true;
 
         json Wx;
         Weather W;
@@ -341,7 +342,7 @@ void DataSource::Run()
         }
         else
         {
-            Ok = false;
+            WeatherOk = false;
         }
 
         json List;
@@ -353,8 +354,10 @@ void DataSource::Run()
         }
         else
         {
-            Ok = false;
+            SwimOk = false;
         }
+        const bool Ok = WeatherOk && SwimOk;
+        Next->Online = WeatherOk || SwimOk;
 
         {
             std::lock_guard Guard(Lock);
