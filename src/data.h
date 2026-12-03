@@ -7,6 +7,9 @@
 #include <thread>
 #include <vector>
 
+/** UV index from which sun protection is recommended (WHO and SunSmart NZ). */
+constexpr double SunscreenUv = 3;
+
 struct HourWeather
 {
     int Hour = 0;
@@ -15,6 +18,7 @@ struct HourWeather
     int RainChance = 0;
     double Wind = 0;
     double WindDir = 0;
+    double Uv = 0;
     bool IsDay = true;
 };
 
@@ -27,6 +31,7 @@ struct DayWeather
     int RainChance = 0;
     double WindMax = 0;
     double WindDir = 0;
+    double UvMax = 0;
 };
 
 struct Weather
@@ -37,10 +42,14 @@ struct Weather
     double Wind = 0;
     double Gust = 0;
     double WindDir = 0;
+    double Uv = 0;
     bool IsDay = true;
     std::vector<DayWeather> Days;
     std::vector<HourWeather> Today;
     std::vector<HourWeather> Tomorrow;
+
+    /** Hour of the day by which today's UV has dropped below the sunscreen threshold for good, or -1 if it never reaches it. */
+    int SunscreenUntil() const;
 };
 
 enum class Quality

@@ -11,10 +11,10 @@ namespace
 {
 constexpr const char* WeatherUrl =
     "https://api.open-meteo.com/v1/forecast?latitude=-36.5846&longitude=174.6964"
-    "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day"
-    "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,wind_direction_10m,is_day"
+    "&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index"
+    "&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m,wind_direction_10m,is_day,uv_index"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,"
-    "wind_direction_10m_dominant"
+    "wind_direction_10m_dominant,uv_index_max"
     "&timezone=Pacific%2FAuckland&forecast_days=7";
 constexpr const char* SwimListUrl = "https://www.safeswim.org.nz/api/locations";
 constexpr const char* SwimDetailUrl = "https://www.safeswim.org.nz/api/locations/orewa";
@@ -135,6 +135,7 @@ bool ParseWeather(const json& J, Weather& Out)
     Out.Wind = Num(C["wind_speed_10m"]);
     Out.Gust = Num(C["wind_gusts_10m"]);
     Out.WindDir = Num(C["wind_direction_10m"]);
+    Out.Uv = Num(C["uv_index"]);
     Out.IsDay = Num(C["is_day"], 1) != 0;
 
     const json& D = J["daily"];
@@ -149,6 +150,7 @@ bool ParseWeather(const json& J, Weather& Out)
         Day.RainChance = int(Num(D["precipitation_probability_max"][I]));
         Day.WindMax = Num(D["wind_speed_10m_max"][I]);
         Day.WindDir = Num(D["wind_direction_10m_dominant"][I]);
+        Day.UvMax = Num(D["uv_index_max"][I]);
         Out.Days.push_back(Day);
     }
 
@@ -171,6 +173,7 @@ bool ParseWeather(const json& J, Weather& Out)
         Hr.RainChance = int(Num(H["precipitation_probability"][I]));
         Hr.Wind = Num(H["wind_speed_10m"][I]);
         Hr.WindDir = Num(H["wind_direction_10m"][I]);
+        Hr.Uv = Num(H["uv_index"][I]);
         Hr.IsDay = Num(H["is_day"][I], 1) != 0;
         (IsToday ? Out.Today : Out.Tomorrow).push_back(Hr);
     }
@@ -233,6 +236,19 @@ bool ParseSwim(const json& List, const json& Detail, Swim& Out)
     Out.Valid = true;
     return true;
 }
+}
+
+int Weather::SunscreenUntil() const
+{
+    int Until = -1;
+    for (const HourWeather& Hr : Today)
+    {
+        if (Hr.Uv >= SunscreenUv)
+        {
+            Until = Hr.Hour + 1;
+        }
+    }
+    return Until;
 }
 
 bool Swim::HasNotes() const

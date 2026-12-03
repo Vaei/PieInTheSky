@@ -48,6 +48,7 @@ constexpr Rgba Faint{1, 1, 1, 0.42};
 constexpr Rgba RainBlue{0.49, 0.77, 1.0, 1};
 constexpr Rgba SunYellow{1.0, 0.78, 0.25, 1};
 constexpr Rgba WarnYellow{1.0, 0.79, 0.24, 1};
+constexpr Rgba WarnInk{0.1, 0.08, 0.02, 1};
 constexpr Rgba CloudWhite{0.96, 0.97, 1.0, 1};
 constexpr Rgba CloudGrey{0.72, 0.76, 0.82, 1};
 constexpr Rgba SwimGreen{0.2, 0.84, 0.48, 1};
@@ -60,7 +61,7 @@ constexpr int WeatherTop = 40;
 
 /** Tap targets for the HUD widgets. */
 constexpr int WeatherHitRight = 180;
-constexpr int WeatherHitBottom = 225;
+constexpr int WeatherHitBottom = 245;
 constexpr int SwimHitLeft = W - 120;
 constexpr int SwimHitBottom = 80;
 constexpr int SettingsHitSize = 90;
@@ -354,7 +355,7 @@ void Warning(cairo_t* Cr, double Cx, double Cy, double S)
     SetColor(Cr, WarnYellow);
     cairo_fill_preserve(Cr);
     cairo_stroke(Cr);
-    cairo_set_source_rgba(Cr, 0.1, 0.08, 0.02, 1);
+    SetColor(Cr, WarnInk);
     cairo_set_line_cap(Cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_width(Cr, S * 0.11);
     cairo_move_to(Cr, Cx, Cy - S * 0.12);
@@ -472,6 +473,44 @@ std::vector<std::pair<const HourWeather*, bool>> TimelineSlots(const Weather& Wx
     return Slots;
 }
 
+int LocalHour()
+{
+    const std::time_t Now = std::time(nullptr);
+    std::tm Tm{};
+    localtime_r(&Now, &Tm);
+    return Tm.tm_hour;
+}
+
+/** UV now and today's peak, with an SPF badge until today's last high-UV hour has passed. */
+void DrawUv(cairo_t* Cr, const Weather& Wx, double Cy)
+{
+    cairo_save(Cr);
+    IconHalo(Cr, 22, Cy, 12);
+    Sun(Cr, 22, Cy, 18);
+    cairo_restore(Cr);
+
+    Text Now(Cr, "UV " + std::to_string(int(std::lround(Wx.Uv))), 14, Weight::Medium);
+    Now.DrawHalo(Cr, 36, Cy - 9, White);
+    double X = 36 + Now.Width;
+    if (!Wx.Days.empty())
+    {
+        Text Peak(Cr, "  ·  peak " + std::to_string(int(std::lround(Wx.Days[0].UvMax))), 14, Weight::Medium);
+        Peak.DrawHalo(Cr, X, Cy - 9, Dim);
+        X += Peak.Width;
+    }
+
+    if (Wx.SunscreenUntil() > LocalHour())
+    {
+        Text Spf(Cr, "SPF", 11, Weight::Bold);
+        const double PadX = 6;
+        const double Ht = 18;
+        RoundedRect(Cr, X + 8, Cy - Ht / 2, Spf.Width + PadX * 2, Ht, Ht / 2);
+        SetColor(Cr, WarnYellow);
+        cairo_fill(Cr);
+        Spf.Draw(Cr, X + 8 + PadX, Cy - Spf.Height / 2.0, WarnInk);
+    }
+}
+
 /** 24-hour New Zealand time, following daylight saving through the service's TZ. */
 void DrawClock(cairo_t* Cr)
 {
@@ -505,12 +544,14 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
         WindArrow(Cr, 22, 68, 13, Wx.WindDir, White);
         Wind.DrawHalo(Cr, 36, 59, White);
 
+        DrawUv(Cr, Wx, 92);
+
         // The next two days, each smaller than the last so their order reads without labels.
         struct
         {
             double Cy, Icon, Text;
             Rgba Color;
-        } const Next[] = {{116, 32, 22, White}, {158, 24, 16, Dim}};
+        } const Next[] = {{140, 32, 22, White}, {182, 24, 16, Dim}};
         for (int I = 0; I < 2 && I + 1 < int(Wx.Days.size()); ++I)
         {
             const DayWeather& D = Wx.Days[I + 1];
