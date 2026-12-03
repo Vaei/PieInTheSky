@@ -6,6 +6,7 @@
 #include <cairo.h>
 #include <cmath>
 #include <ctime>
+#include <optional>
 #include <pango/pangocairo.h>
 #include <string>
 
@@ -509,34 +510,42 @@ int LocalHour()
     return Tm.tm_hour;
 }
 
-/** UV now and today's peak, with an SPF badge until today's last high-UV hour has passed. */
-void DrawUv(cairo_t* Cr, const Weather& Wx, double Cy)
+/** UV now and today's peak, right-aligned to Right. */
+void DrawUv(cairo_t* Cr, const Weather& Wx, double Right, double Cy)
 {
-    cairo_save(Cr);
-    IconHalo(Cr, 22, Cy, 12);
-    Sun(Cr, 22, Cy, 18);
-    cairo_restore(Cr);
-
     Text Now(Cr, "UV " + std::to_string(int(std::lround(Wx.Uv))), 14, Weight::Medium);
-    Now.DrawHalo(Cr, 36, Cy - 9, White);
-    double X = 36 + Now.Width;
+    std::optional<Text> Peak;
     if (!Wx.Days.empty())
     {
-        Text Peak(Cr, "  ·  peak " + std::to_string(int(std::lround(Wx.Days[0].UvMax))), 14, Weight::Medium);
-        Peak.DrawHalo(Cr, X, Cy - 9, Dim);
-        X += Peak.Width;
+        Peak.emplace(Cr, "  ·  peak " + std::to_string(int(std::lround(Wx.Days[0].UvMax))), 14, Weight::Medium);
     }
+    const double X = Right - Now.Width - (Peak ? Peak->Width : 0);
 
-    if (Wx.SunscreenUntil() > LocalHour())
+    cairo_save(Cr);
+    IconHalo(Cr, X - 14, Cy, 12);
+    Sun(Cr, X - 14, Cy, 18);
+    cairo_restore(Cr);
+
+    Now.DrawHalo(Cr, X, Cy - 9, White);
+    if (Peak)
     {
-        Text Spf(Cr, "SPF", 11, Weight::Bold);
-        const double PadX = 6;
-        const double Ht = 18;
-        RoundedRect(Cr, X + 8, Cy - Ht / 2, Spf.Width + PadX * 2, Ht, Ht / 2);
-        SetColor(Cr, WarnYellow);
-        cairo_fill(Cr);
-        Spf.Draw(Cr, X + 8 + PadX, Cy - Spf.Height / 2.0, WarnInk);
+        Peak->DrawHalo(Cr, X + Now.Width, Cy - 9, Dim);
     }
+}
+
+/** Sunscreen pill the height of the water-quality dot, ending at Right. Returns its left edge. */
+double SpfBadge(cairo_t* Cr, double Right, double Cy, double Ht)
+{
+    Text Spf(Cr, "SPF", 17, Weight::Bold);
+    const double Wd = Spf.Width + Ht * 0.6;
+    RoundedRect(Cr, Right - Wd - 2.5, Cy - Ht / 2 - 2.5, Wd + 5, Ht + 5, Ht / 2 + 2.5);
+    cairo_set_source_rgba(Cr, 0, 0, 0, 0.25);
+    cairo_fill(Cr);
+    RoundedRect(Cr, Right - Wd, Cy - Ht / 2, Wd, Ht, Ht / 2);
+    SetColor(Cr, WarnYellow);
+    cairo_fill(Cr);
+    Spf.Draw(Cr, Right - Wd + (Wd - Spf.Width) / 2, Cy - Spf.Height / 2.0, WarnInk);
+    return Right - Wd;
 }
 
 /** 24-hour New Zealand time, following daylight saving through the service's TZ. */
@@ -572,14 +581,12 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
         WindArrow(Cr, 22, 68, 13, Wx.WindDir, White);
         Wind.DrawHalo(Cr, 36, 59, White);
 
-        DrawUv(Cr, Wx, 92);
-
         // The next two days, each smaller than the last so their order reads without labels.
         struct
         {
             double Cy, Icon, Text;
             Rgba Color;
-        } const Next[] = {{140, 32, 22, White}, {182, 24, 16, Dim}};
+        } const Next[] = {{116, 32, 22, White}, {158, 24, 16, Dim}};
         for (int I = 0; I < 2 && I + 1 < int(Wx.Days.size()); ++I)
         {
             const DayWeather& D = Wx.Days[I + 1];
@@ -614,6 +621,14 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
     const Swim& Sw = S.Beach;
     QualityDot(Cr, Sw.Valid ? Sw.Water : Quality::Unknown, W - 29, 29, 19);
     double Left = W - 68;
+    if (Wx.Valid && Wx.SunscreenUntil() > LocalHour())
+    {
+        Left = SpfBadge(Cr, W - 58, 29, 38) - 30;
+    }
+    if (Wx.Valid)
+    {
+        DrawUv(Cr, Wx, W - 16, 70);
+    }
     if (Sw.HasNotes())
     {
         Warning(Cr, Left, 29, 20);

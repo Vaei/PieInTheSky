@@ -2,7 +2,7 @@
 
 A looping video that matches the current weather, with the forecast and beach water quality drawn over it, on a Raspberry Pi 3 with a Pimoroni HyperPixel 4.0 Touch.
 
-![The HUD over the default clip: current temperature and wind at top left, the next days below it, the hourly forecast on the right, and the water-quality dot at top right](docs/hud.png)
+![The HUD over the default clip: the clock, current temperature and wind at top left with the next days below, the water-quality dot and SPF badge at top right with the UV index under them, and the hourly forecast down the right](docs/hud.png)
 
 ## Set the beach
 
