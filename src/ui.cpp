@@ -533,18 +533,44 @@ void DrawUv(cairo_t* Cr, const Weather& Wx, double Right, double Cy)
     }
 }
 
-/** Sunscreen pill the height of the water-quality dot, ending at Right. Returns its left edge. */
-double SpfBadge(cairo_t* Cr, double Right, double Cy, double Ht)
+/** The highest UV from now to the end of today. */
+double UvAhead(const Weather& Wx, int Hour)
 {
+    double Max = Wx.Uv;
+    for (const HourWeather& Hr : Wx.Today)
+    {
+        if (Hr.Hour >= Hour)
+        {
+            Max = std::max(Max, Hr.Uv);
+        }
+    }
+    return Max;
+}
+
+/** Sunscreen pill the height of the water-quality dot, ending at Right, coloured by Uv. Returns its left edge. */
+double SpfBadge(cairo_t* Cr, double Right, double Cy, double Ht, double Uv)
+{
+    struct
+    {
+        Rgba Fill, Ink;
+    } const Bands[] = {
+        {WarnYellow, WarnInk},                       // 6 to 7
+        {{1.0, 0.55, 0.15, 1}, WarnInk},             // 8 to 9
+        {{0.9, 0.2, 0.18, 1}, {1, 1, 1, 1}},         // 10
+        {{0.6, 0.3, 0.85, 1}, {1, 1, 1, 1}},         // 11+
+    };
+    const int Rounded = int(std::lround(Uv));
+    const auto& Band = Bands[Rounded >= 11 ? 3 : Rounded >= 10 ? 2 : Rounded >= 8 ? 1 : 0];
+
     Text Spf(Cr, "SPF", 17, Weight::Bold);
     const double Wd = Spf.Width + Ht * 0.6;
     RoundedRect(Cr, Right - Wd - 2.5, Cy - Ht / 2 - 2.5, Wd + 5, Ht + 5, Ht / 2 + 2.5);
     cairo_set_source_rgba(Cr, 0, 0, 0, 0.25);
     cairo_fill(Cr);
     RoundedRect(Cr, Right - Wd, Cy - Ht / 2, Wd, Ht, Ht / 2);
-    SetColor(Cr, WarnYellow);
+    SetColor(Cr, Band.Fill);
     cairo_fill(Cr);
-    Spf.Draw(Cr, Right - Wd + (Wd - Spf.Width) / 2, Cy - Spf.Height / 2.0, WarnInk);
+    Spf.Draw(Cr, Right - Wd + (Wd - Spf.Width) / 2, Cy - Spf.Height / 2.0, Band.Ink);
     return Right - Wd;
 }
 
@@ -621,9 +647,10 @@ void DrawHud(cairo_t* Cr, const Snapshot& S)
     const Swim& Sw = S.Beach;
     QualityDot(Cr, Sw.Valid ? Sw.Water : Quality::Unknown, W - 29, 29, 19);
     double Left = W - 68;
-    if (Wx.Valid && Wx.SunscreenUntil() > LocalHour())
+    const int Hour = LocalHour();
+    if (Wx.Valid && Wx.SunscreenUntil() > Hour)
     {
-        Left = SpfBadge(Cr, W - 58, 29, 38) - 30;
+        Left = SpfBadge(Cr, W - 58, 29, 38, UvAhead(Wx, Hour)) - 30;
     }
     if (Wx.Valid)
     {

@@ -8,7 +8,7 @@
 #include <vector>
 
 /** UV index from which sun protection is recommended (WHO and SunSmart NZ). */
-constexpr double SunscreenUv = 3;
+constexpr double SunscreenUv = 6;
 
 struct HourWeather
 {
