@@ -102,6 +102,43 @@ double Num(const json& V, double Fallback = 0)
     return Fallback;
 }
 
+/** A string field, or empty when it is missing or null. */
+std::string Str(const json& Obj, const char* Key)
+{
+    const auto It = Obj.find(Key);
+    return It != Obj.end() && It->is_string() ? It->get<std::string>() : "";
+}
+
+/** The alert's own description followed by one "Hazard: advice" line per tag. */
+std::string AlertDetail(const json& Alert)
+{
+    std::string Out = Str(Alert, "description");
+    if (!Alert.contains("tags"))
+    {
+        return Out;
+    }
+    for (const json& Tag : Alert["tags"])
+    {
+        std::string Line = Str(Tag, "title");
+        if (Line.empty())
+        {
+            Line = Str(Tag, "name");
+        }
+        // Safe Swim puts the colon in the title itself, even when no description follows.
+        while (!Line.empty() && (Line.back() == ':' || Line.back() == ' '))
+        {
+            Line.pop_back();
+        }
+        const std::string Advice = Str(Tag, "description");
+        Line += (Line.empty() || Advice.empty() ? "" : ": ") + Advice;
+        if (!Line.empty())
+        {
+            Out += (Out.empty() ? "" : "\n") + Line;
+        }
+    }
+    return Out;
+}
+
 std::string ShortTime(const std::string& HhMmSs)
 {
     int H = 0;
@@ -207,8 +244,8 @@ bool ParseSwim(const json& List, const json& Detail, const std::string& Slug, Sw
     for (const json& A : Detail["alerts"])
     {
         SwimAlert Alert;
-        Alert.Title = A.value("title", "");
-        Alert.Description = A.value("description", "");
+        Alert.Title = Str(A, "title");
+        Alert.Description = AlertDetail(A);
         Alert.WaterQuality = A.contains("type") && A["type"].value("category", "") == "WATER_QUALITY";
         Out.Alerts.push_back(Alert);
     }

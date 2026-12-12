@@ -790,7 +790,9 @@ void DrawSwimPanel(cairo_t* Cr, const Snapshot& S)
         std::unique_ptr<Text> Body;
     };
     std::vector<Note> Notes;
-    if (!Sw.Safety.empty() && Sw.Safety != "NONE")
+    // A safety alert says the same as the bare level and gives the reason too.
+    const bool HasSafetyAlert = std::any_of(Sw.Alerts.begin(), Sw.Alerts.end(), [](const SwimAlert& A) { return !A.WaterQuality; });
+    if (!HasSafetyAlert && !Sw.Safety.empty() && Sw.Safety != "NONE")
     {
         Notes.push_back({std::make_unique<Text>(Cr, SentenceCase(Sw.Safety), 13, Weight::SemiBold, TextW - 24), nullptr});
     }
