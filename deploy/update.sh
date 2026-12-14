@@ -14,6 +14,8 @@ cmake --build build -j4
 sudo install -m755 build/pieinthesky /opt/pieinthesky/pieinthesky
 sudo install -m644 deploy/pieinthesky.service /etc/systemd/system/pieinthesky.service
 sudo install -m755 deploy/update.sh /usr/local/bin/pieinthesky-update
+sudo install -m644 deploy/wifi-reliable.conf /etc/NetworkManager/conf.d/wifi-reliable.conf
+sudo mkdir -p /var/log/journal
 sudo systemctl daemon-reload
 sudo systemctl restart pieinthesky
 echo updated
